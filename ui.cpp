@@ -1,11 +1,18 @@
 #include "ui.h"
 #include "map.h"
 
+#include <algorithm>
 #include <iostream>
+#include <string>
 
 namespace {
+// 血条只做显示上的截断，不会把修正值写回玩家。
+int filledWidth(int hp, int maxHp, int width) {
+    if (maxHp <= 0) return 0;
+    return static_cast<int>(static_cast<long long>(std::clamp(hp, 0, maxHp)) * width / maxHp);
+}
+
 char tileSymbol(const GameState& game, Point pos) {
-    if (!isInside(game.map, pos)) return '?';
     if (game.player.pos == pos) return 'P';
     for (const auto& enemy : game.enemies) {
         if (enemy.hp <= 0 || enemy.pos != pos) continue;
@@ -32,21 +39,18 @@ char tileSymbol(const GameState& game, Point pos) {
     }
     return '?';
 }
-}
 
-void initUI() {
-    std::cout << "DungeonCrystal - foundation v0.1\n"
-              << "WASD move | F attack (TODO) | Space wait | Q quit\n"
-              << "Type ONE key then Enter; empty/invalid line does nothing.\n"
-              << "Legend: # wall . floor P player H/G/A/R enemy * crystal E exit\n"
-              << "Items: + heal S speed I invisibility (effects TODO)\n"
-              << "AI/pathfinding/combat/collection/victory are NOT implemented.\n";
-}
-
-void renderGame(const GameState& game) {
-    std::cout << "\nHP: " << game.player.hp << '/' << game.player.maxHp
-              << " | Crystals: " << game.player.crystals << '/' << REQUIRED_CRYSTALS
-              << " | Turn: " << game.turn << '\n';
+void renderConsole(const GameState& game) {
+    const Player& player = game.player;
+    const int fill = filledWidth(player.hp, player.maxHp, 20);
+    std::cout << "\nHP: " << player.hp << '/' << player.maxHp
+              << " [" << std::string(fill, '=') << std::string(20 - fill, '-') << ']'
+              << " | Crystals: " << player.crystals << '/' << REQUIRED_CRYSTALS
+              << " | Turn: " << game.turn << '\n'
+              << (player.crystals >= REQUIRED_CRYSTALS ? "Reach the exit (E)." : "Collect crystals (*).");
+    if (player.speedTurns > 0) std::cout << "  Speed: " << player.speedTurns;
+    if (player.invisibleTurns > 0) std::cout << "  Invisible: " << player.invisibleTurns;
+    std::cout << '\n';
     // 先校验形状；不因损坏或非矩形数据访问越界。
     if (!isInside(game.map, {0, 0})) {
         std::cout << "[invalid map]\n";
@@ -62,14 +66,8 @@ void renderGame(const GameState& game) {
         std::cout << "> " << game.logs[i] << '\n';
 }
 
-Command readCommand() {
-    std::cout << "Command> " << std::flush;
-    std::string line;
-    if (!std::getline(std::cin, line)) return Command::Quit;
-    // 兼容重定向的 CRLF；保留空格，不能用 >> char 吃掉等待键。
-    if (!line.empty() && line.back() == '\r') line.pop_back();
-    if (line.size() != 1) return Command::None;
-    switch (line[0]) {
+Command keyCommand(int key) {
+    switch (key) {
     case 'w': case 'W': return Command::Up;
     case 's': case 'S': return Command::Down;
     case 'a': case 'A': return Command::Left;
@@ -79,6 +77,29 @@ Command readCommand() {
     case 'q': case 'Q': return Command::Quit;
     default: return Command::None;
     }
+}
+} // namespace
+
+void initUI() {
+    std::cout << "DungeonCrystal | Collect " << REQUIRED_CRYSTALS << " crystals and reach E\n"
+              << "WASD move | F attack | Space wait | Q quit\n"
+              << "Enter one key per line. Blank or invalid lines skip no turns.\n"
+              << "# wall  . floor  E exit  P player  * crystal\n"
+              << "H hunter  G guardian  A ambusher  R fleeing\n"
+              << "+ heal  S speed  I invisibility\n";
+}
+
+void renderGame(const GameState& game) {
+    renderConsole(game);
+}
+
+Command readCommand() {
+    std::cout << "Command> " << std::flush;
+    std::string line;
+    if (!std::getline(std::cin, line)) return Command::Quit;
+    // 保留单独的空格作为等待，兼容重定向的 CRLF。
+    if (!line.empty() && line.back() == '\r') line.pop_back();
+    return line.size() == 1 ? keyCommand(line.front()) : Command::None;
 }
 
 void showGameResult(GameResult result) {

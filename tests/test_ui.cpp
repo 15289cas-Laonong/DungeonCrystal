@@ -79,5 +79,45 @@ int main() {
         renderGame(game);
         CHECK(streams.output.str().find("[invalid map]") != std::string::npos);
     }
-    std::cout << "PASS UI input/EOF/text/map checks (window/debug UI pending).\n";
+    {
+        // 不依赖某张初始地图，逐格检查四种敌人、四种道具和叠放关系。
+        Streams streams("");
+        GameState game;
+        game.map = {7, 2, std::vector<std::vector<Tile>>(2, std::vector<Tile>(7, Tile::Floor))};
+        game.map.tiles[0][5] = Tile::Wall;
+        game.map.tiles[0][6] = Tile::Exit;
+        game.player.pos = {0, 0};
+        game.player.hp = 35;
+        game.player.maxHp = 70;
+        game.player.crystals = REQUIRED_CRYSTALS;
+        game.player.speedTurns = 3;
+        game.player.invisibleTurns = 2;
+        for (EnemyType type : {EnemyType::Hunter, EnemyType::Guardian, EnemyType::Ambusher,
+                               EnemyType::Fleeing, EnemyType::Guardian}) {
+            Enemy enemy;
+            enemy.type = type;
+            enemy.pos = {static_cast<int>(game.enemies.size()) + 1, 0};
+            game.enemies.push_back(enemy);
+        }
+        game.enemies.back().hp = 0;
+        game.items = {{{0, 1}, ItemType::Crystal}, {{1, 1}, ItemType::Heal},
+                      {{2, 1}, ItemType::Speed}, {{3, 1}, ItemType::Invisibility},
+                      {{4, 1}, ItemType::Crystal, true}, {{0, 0}, ItemType::Speed},
+                      {{2, 0}, ItemType::Heal}};
+        game.logs = {"oldest", "second", "third", "latest"};
+        renderGame(game);
+        const std::string frame = streams.output.str();
+        CHECK(frame.find("\nPHGAR#E\n*+SI...\n") != std::string::npos);
+        CHECK(frame.find("HP: 35/70 [==========----------]") != std::string::npos);
+        CHECK(frame.find("Reach the exit") != std::string::npos);
+        CHECK(frame.find("Speed: 3") != std::string::npos);
+        CHECK(frame.find("Invisible: 2") != std::string::npos);
+        CHECK(frame.find("oldest") == std::string::npos);
+        CHECK(frame.find("> second\n> third\n> latest\n") != std::string::npos);
+        game.player.maxHp = 0;
+        renderGame(game);
+        CHECK(streams.output.str().find("[--------------------]") != std::string::npos);
+        CHECK(game.player.hp == 35 && game.items[4].collected && game.logs.size() == 4);
+    }
+    std::cout << "PASS UI commands, entities, HUD, logs and results.\n";
 }
