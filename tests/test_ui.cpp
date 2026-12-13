@@ -119,5 +119,59 @@ int main() {
         CHECK(streams.output.str().find("[--------------------]") != std::string::npos);
         CHECK(game.player.hp == 35 && game.items[4].collected && game.logs.size() == 4);
     }
-    std::cout << "PASS UI commands, entities, HUD, logs and results.\n";
+    {
+        Streams streams("v\nF1\nt\nT\nf1\nV\n1\n");
+        GameState game;
+        game.map = {8, 1, {std::vector<Tile>(8, Tile::Floor)}};
+        game.map.tiles[0][7] = Tile::Exit;
+        game.items = {{{5, 0}, ItemType::Crystal}};
+        Enemy hunter;
+        hunter.id = 42;
+        hunter.pos = {6, 0};
+        hunter.state = EnemyState::Chase;
+        hunter.goal = {4, 0};
+        hunter.perception = {true, {2, 0}, 4};
+        hunter.memory = {true, {3, 0}, 7};
+        hunter.path = {{5, 0}, {4, 0}};
+        Enemy dead;
+        dead.hp = 0;
+        Enemy guard;
+        guard.id = 93;
+        guard.pos = {2, 0};
+        guard.type = EnemyType::Guardian;
+        game.enemies = {hunter, dead, guard};
+        game.turn = 8;
+        initUI();
+        auto frame = [&]() {
+            streams.output.str("");
+            renderGame(game);
+            return streams.output.str();
+        };
+        CHECK(readCommand() == Command::None);
+        CHECK(frame().find("\nP.G..*  \n") != std::string::npos);
+        CHECK(readCommand() == Command::None);
+        const auto debug = frame();
+        CHECK(debug.find("\nP.G..*HE\n") != std::string::npos);
+        CHECK(debug.find("AI #42 Chase") != std::string::npos);
+        CHECK(debug.find("Goal (4,0)") != std::string::npos);
+        CHECK(debug.find("Seen: (2,0) | Memory: (3,0) @ turn 7") != std::string::npos);
+        CHECK(debug.find("Path: (5,0) (4,0)") != std::string::npos);
+        CHECK(readCommand() == Command::None);
+        const auto other = frame();
+        CHECK(other.find("AI #93 Patrol") != std::string::npos);
+        CHECK(other.find("Seen: - | Memory: - | Path: -") != std::string::npos);
+        CHECK(readCommand() == Command::None && frame() == debug);
+        CHECK(readCommand() == Command::None);
+        CHECK(frame().find("\nP.G..*  \n") != std::string::npos);
+        CHECK(readCommand() == Command::None);
+        CHECK(frame().find("\nP.G..*HE\n") != std::string::npos);
+        CHECK(game.turn == 8 && game.enemies.front().path == hunter.path && game.logs.empty());
+        game.enemies.clear();
+        CHECK(readCommand() == Command::None);
+        CHECK(frame().find("No living enemies") != std::string::npos);
+        initUI();
+        CHECK(frame().find("No living enemies") == std::string::npos);
+        closeUI();
+    }
+    std::cout << "PASS UI commands, entities, HUD, results, fog and AI display.\n";
 }
