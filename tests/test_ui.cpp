@@ -3,6 +3,13 @@
 
 #include <iostream>
 #include <sstream>
+#include <string>
+
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#endif
 
 #define CHECK(...) do { if (!(__VA_ARGS__)) { \
     std::cerr << "FAIL line " << __LINE__ << ": " << #__VA_ARGS__ << '\n'; \
@@ -25,7 +32,49 @@ struct Streams {
 };
 }
 
+#ifdef _WIN32
+// 手动运行 test_ui --window 才会打开真实窗口，普通 CTest 仍可在无桌面环境执行。
+int testWindow() {
+    CHECK(SetEnvironmentVariableW(L"DUNGEON_UI", L"window"));
+    initUI();
+    HWND window = FindWindowW(L"DungeonCrystalUI", nullptr);
+    CHECK(window && GetWindowThreadProcessId(window, nullptr) == GetCurrentThreadId());
+    GameState game = createGame();
+    renderGame(game);
+    auto press = [window](int key) {
+        return PostMessageW(window, WM_KEYDOWN, key, 1) != FALSE;
+    };
+    // 菜单不能让玩家移动。先排入 Enter，避免在菜单里等待真人操作。
+    CHECK(press('W') && press(VK_RETURN) && readCommand() == Command::None);
+    for (int key : {'V', '1', 'T', '1', 'V'}) {
+        CHECK(press(key) && readCommand() == Command::None);
+        renderGame(game);
+    }
+    CHECK(press(VK_F1) && readCommand() == Command::None);
+    CHECK(press('D') && readCommand() == Command::Right);
+    CHECK(press('F') && readCommand() == Command::Attack);
+    CHECK(press(VK_SPACE) && readCommand() == Command::Wait);
+    CHECK(press(VK_ESCAPE) && readCommand() == Command::None);
+    CHECK(press(VK_RETURN) && readCommand() == Command::None);
+    for (GameResult result : {GameResult::Won, GameResult::Lost}) {
+        game.result = result;
+        renderGame(game);
+        CHECK(press(VK_RETURN));
+        showGameResult(result);
+    }
+    CHECK(press('Q') && readCommand() == Command::Quit);
+    CHECK(PostMessageW(window, WM_CLOSE, 0, 0) && readCommand() == Command::Quit);
+    closeUI();
+    CHECK(!IsWindow(window));
+    std::cout << "PASS window menu, keyboard, results and close.\n";
+    return 0;
+}
+
+int main(int argc, char** argv) {
+    if (argc == 2 && std::string(argv[1]) == "--window") return testWindow();
+#else
 int main() {
+#endif
     {
         Streams streams("w\nW\ns\nS\na\nA\nd\nD\nf\nF\n \nq\nQ\n\n?\nww\n.\n  \nw\r\n");
         for (Command expected : {Command::Up, Command::Up, Command::Down, Command::Down,
@@ -156,16 +205,21 @@ int main() {
         CHECK(debug.find("Goal (4,0)") != std::string::npos);
         CHECK(debug.find("Seen: (2,0) | Memory: (3,0) @ turn 7") != std::string::npos);
         CHECK(debug.find("Path: (5,0) (4,0)") != std::string::npos);
+        game.enemies.front().state = EnemyState::Search;
+        ++game.turn;
+        CHECK(frame().find("Change: T9  Chase -> Search") != std::string::npos);
         CHECK(readCommand() == Command::None);
         const auto other = frame();
         CHECK(other.find("AI #93 Patrol") != std::string::npos);
+        CHECK(other.find("Change:") == std::string::npos);
         CHECK(other.find("Seen: - | Memory: - | Path: -") != std::string::npos);
-        CHECK(readCommand() == Command::None && frame() == debug);
+        CHECK(readCommand() == Command::None);
+        CHECK(frame().find("AI #42 Search") != std::string::npos);
         CHECK(readCommand() == Command::None);
         CHECK(frame().find("\nP.G..*  \n") != std::string::npos);
         CHECK(readCommand() == Command::None);
         CHECK(frame().find("\nP.G..*HE\n") != std::string::npos);
-        CHECK(game.turn == 8 && game.enemies.front().path == hunter.path && game.logs.empty());
+        CHECK(game.turn == 9 && game.enemies.front().path == hunter.path && game.logs.empty());
         game.enemies.clear();
         CHECK(readCommand() == Command::None);
         CHECK(frame().find("No living enemies") != std::string::npos);
